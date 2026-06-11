@@ -1,0 +1,846 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>デスク 3D シミュレーター</title>
+<meta name="description" content="デスクのサイズ・カラー・脚タイプ・高さを3Dで自由に組み合わせて確認できるシミュレーター。カスタムサイズにも対応。">
+<meta property="og:title" content="デスク 3D シミュレーター">
+<meta property="og:description" content="デスク構成を3Dでシミュレーション。サイズ・カラー・高さを自由にカスタマイズ。">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='4' y='12' width='24' height='3' fill='%2317171f'/%3E%3Crect x='6' y='15' width='2.5' height='13' fill='%2317171f'/%3E%3Crect x='23.5' y='15' width='2.5' height='13' fill='%2317171f'/%3E%3C/svg%3E">
+<style>
+  :root{
+    --paper:#f6f6f4;      /* panel background */
+    --stage:#ededea;      /* 3d stage background */
+    --ink:#17171f;        /* text & selection */
+    --dim:#8b8b86;        /* secondary text */
+    --line:#e2e2de;       /* hairline */
+    --hover:#efefec;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    background:var(--paper);color:var(--ink);
+    font-family:"Helvetica Neue","Segoe UI",Arial,"Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif;
+    overflow:hidden;-webkit-font-smoothing:antialiased;
+  }
+  #app{display:flex;height:100vh;width:100vw}
+  #stage{flex:1;position:relative;background:var(--stage)}
+  canvas{display:block}
+
+  #hud{position:absolute;top:24px;left:28px;pointer-events:none}
+  #hud h1{font-size:11px;letter-spacing:.34em;font-weight:600;text-transform:uppercase;color:var(--ink)}
+  #hud p{font-size:10px;color:var(--dim);letter-spacing:.22em;margin-top:6px;text-transform:uppercase}
+
+  /* spec strip — the one display moment */
+  #dims{position:absolute;bottom:24px;left:28px;pointer-events:none}
+  #dims .dnum{font-size:34px;font-weight:300;letter-spacing:.02em;
+    font-variant-numeric:tabular-nums;line-height:1.1;color:var(--ink)}
+  #dims .dnum small{font-size:15px;font-weight:400;color:var(--dim);margin-left:8px;letter-spacing:.06em}
+  #dims .dmeta{font-size:11px;color:var(--dim);letter-spacing:.12em;margin-top:6px}
+
+  #hint{position:absolute;bottom:26px;right:24px;font-size:9px;color:var(--dim);
+    letter-spacing:.2em;text-transform:uppercase}
+
+  #topbar{position:absolute;top:20px;right:24px;display:flex;gap:8px}
+  .tbtn{font-size:9px;letter-spacing:.18em;text-transform:uppercase;color:var(--dim);
+    background:transparent;border:1px solid var(--line);border-radius:2px;
+    padding:8px 14px;cursor:pointer;transition:.15s}
+  .tbtn:hover{color:var(--ink);border-color:var(--ink)}
+  .tbtn.on{color:var(--paper);background:var(--ink);border-color:var(--ink)}
+
+  /* move pad */
+  #movectl{position:absolute;top:62px;right:24px;width:176px;background:rgba(255,255,255,.85);
+    backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:2px;padding:14px}
+  .mc-head{font-size:10px;color:var(--dim);letter-spacing:.1em;margin-bottom:10px}
+  .mc-head b{color:var(--ink);font-weight:600}
+  .mc-pad{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);
+    gap:5px;margin-bottom:10px}
+  .mc-btn{background:transparent;border:1px solid var(--line);border-radius:2px;color:var(--ink);
+    font-size:14px;padding:7px 0;cursor:pointer;transition:.12s;user-select:none}
+  .mc-btn:hover{border-color:var(--ink)}
+  .mc-btn:active{background:var(--ink);color:var(--paper)}
+  .mc-pad .mc-btn[data-act=up]{grid-column:2;grid-row:1}
+  .mc-pad .mc-btn[data-act=left]{grid-column:1;grid-row:2}
+  .mc-pad .mc-btn[data-act=down]{grid-column:2;grid-row:2}
+  .mc-pad .mc-btn[data-act=right]{grid-column:3;grid-row:2}
+  .mc-pad .mc-rot{grid-row:3}
+  .mc-pad .mc-btn[data-act=rotL]{grid-column:1}
+  .mc-pad .mc-btn[data-act=rotR]{grid-column:3}
+  .mc-keys{font-size:9px;color:var(--dim);line-height:1.7;letter-spacing:.04em;margin-bottom:10px}
+  .mc-reset{width:100%;background:transparent;border:1px solid var(--line);border-radius:2px;
+    color:var(--dim);font-size:9px;letter-spacing:.14em;text-transform:uppercase;
+    padding:7px;cursor:pointer;transition:.12s}
+  .mc-reset:hover{color:var(--ink);border-color:var(--ink)}
+
+  /* panel */
+  #panel{width:330px;min-width:330px;height:100%;background:var(--paper);
+    border-left:1px solid var(--line);display:flex;flex-direction:column}
+  .phead{padding:24px 26px 18px;border-bottom:1px solid var(--line)}
+  .phead .logo{font-size:12px;font-weight:600;letter-spacing:.3em;text-transform:uppercase}
+  .phead .sub{font-size:9px;color:var(--dim);margin-top:7px;letter-spacing:.24em;text-transform:uppercase}
+  .pbody{flex:1;overflow-y:auto;padding:0 0 40px}
+  .pbody::-webkit-scrollbar{width:6px}
+  .pbody::-webkit-scrollbar-thumb{background:var(--line);border-radius:3px}
+  .section{padding:20px 26px;border-bottom:1px solid var(--line)}
+  .section h2{font-size:9px;letter-spacing:.28em;text-transform:uppercase;color:var(--dim);
+    margin-bottom:14px;font-weight:600}
+
+  /* option rows */
+  .opt{display:flex;align-items:center;gap:12px;width:100%;background:transparent;
+    border:none;border-bottom:1px solid var(--line);padding:11px 2px;
+    cursor:pointer;text-align:left;transition:background .15s;font-family:inherit}
+  .opt:last-child{border-bottom:none}
+  .opt:hover{background:var(--hover)}
+  .sw{width:14px;height:14px;border-radius:50%;flex:0 0 auto;
+    border:1px solid rgba(0,0,0,.14)}
+  .opt .meta{flex:1;min-width:0}
+  .opt .nm{font-size:12px;color:var(--dim);font-weight:400;line-height:1.3;display:block;transition:.15s}
+  .opt .dt{font-size:10px;color:var(--dim);opacity:.7;letter-spacing:.04em;margin-top:2px;display:block}
+  .opt.active .nm{color:var(--ink);font-weight:600}
+  .opt .chk{width:6px;height:6px;border-radius:50%;flex:0 0 auto;background:transparent;transition:.15s}
+  .opt.active .chk{background:var(--ink)}
+
+  /* size pills */
+  .pillrow{display:flex;gap:8px}
+  .pill{flex:1;background:transparent;border:1px solid var(--line);border-radius:2px;
+    padding:12px 6px;text-align:center;cursor:pointer;transition:.15s}
+  .pill:hover{border-color:var(--ink)}
+  .pill.active{border-color:var(--ink);background:var(--ink)}
+  .pill .big{font-size:15px;font-weight:500;color:var(--ink);font-variant-numeric:tabular-nums}
+  .pill .small{font-size:9px;color:var(--dim);letter-spacing:.1em;margin-top:3px}
+  .pill.active .big,.pill.active .small{color:var(--paper)}
+
+  /* numeric inputs (custom size) */
+  .numrow{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+  .numrow:last-child{border-bottom:none}
+  .numrow label{font-size:11px;color:var(--ink);width:40px;flex:0 0 auto}
+  .numrow input[type=number]{width:76px;background:transparent;border:1px solid var(--line);
+    border-radius:2px;color:var(--ink);font-size:13px;padding:7px 8px;font-family:inherit;
+    font-variant-numeric:tabular-nums;transition:.15s}
+  .numrow input[type=number]:focus{outline:none;border-color:var(--ink)}
+  .numrow .unit{font-size:10px;color:var(--dim);letter-spacing:.04em}
+
+  /* slider */
+  .slider{margin-top:4px}
+  .slider .lab{display:flex;justify-content:space-between;align-items:baseline;
+    font-size:11px;color:var(--dim);margin-bottom:10px}
+  .slider .lab b{color:var(--ink);font-size:16px;font-weight:500;font-variant-numeric:tabular-nums}
+  input[type=range]{width:100%;-webkit-appearance:none;height:1px;background:var(--line);outline:none}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;
+    border-radius:50%;background:var(--ink);cursor:pointer}
+  input[type=range]:disabled{opacity:.3}
+  input[type=range]:disabled::-webkit-slider-thumb{background:var(--dim)}
+
+  /* gadget visibility chip */
+  .vis{font-size:9px;letter-spacing:.1em;padding:4px 9px;border-radius:2px;
+    border:1px solid var(--line);color:var(--dim);flex:0 0 auto;transition:.12s}
+  .vis.on{color:var(--paper);background:var(--ink);border-color:var(--ink)}
+  .monrow{display:flex;gap:8px;margin-top:14px}
+  .monbtn{flex:1;font-size:10px;letter-spacing:.08em;padding:9px 6px;border-radius:2px;
+    cursor:pointer;transition:.13s;border:1px solid var(--line);background:transparent;color:var(--ink);font-family:inherit}
+  .monbtn:hover{border-color:var(--ink)}
+  .monbtn:disabled{opacity:.3;cursor:not-allowed}
+
+  /* summary */
+  .summary{margin:20px 26px 0;padding-top:18px;border-top:1px solid var(--ink)}
+  .summary .row{display:flex;justify-content:space-between;font-size:11px;padding:4px 0}
+  .summary .row span:first-child{color:var(--dim);letter-spacing:.08em}
+  .summary .row span:last-child{color:var(--ink);font-weight:500;text-align:right;font-variant-numeric:tabular-nums}
+
+  /* presets */
+  .presetrow{display:flex;gap:6px;flex-wrap:wrap}
+  .preset{font-size:10px;letter-spacing:.06em;color:var(--dim);border:1px solid var(--line);
+    border-radius:2px;padding:6px 11px;cursor:pointer;transition:.15s}
+  .preset:hover{color:var(--ink);border-color:var(--ink)}
+  .note{font-size:10px;color:var(--dim);line-height:1.6;margin-top:8px;letter-spacing:.02em}
+
+  @media (max-width:760px){
+    #app{flex-direction:column}
+    #stage{height:52vh;flex:none}
+    #panel{width:100%;min-width:0;flex:1;border-left:none;border-top:1px solid var(--line)}
+    #movectl{display:none}
+    #dims .dnum{font-size:24px}
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <div id="hud"><h1>Desk Simulator</h1><p>3D Configurator</p></div>
+    <div id="topbar">
+      <div class="tbtn on" id="dimToggle">サイズ表示 ON</div>
+    </div>
+    <div id="dims"></div>
+    <div id="hint">ドラッグで回転 / ホイールでズーム</div>
+
+    <div id="movectl">
+      <div class="mc-head">移動中: <b id="mcName">モニター</b></div>
+      <div class="mc-pad">
+        <button class="mc-btn" data-act="up">↑</button>
+        <button class="mc-btn" data-act="left">←</button>
+        <button class="mc-btn" data-act="down">↓</button>
+        <button class="mc-btn" data-act="right">→</button>
+        <button class="mc-btn mc-rot" data-act="rotL">⟲</button>
+        <button class="mc-btn mc-rot" data-act="rotR">⟳</button>
+      </div>
+      <div class="mc-keys">
+        十字キー: 移動 / Q・E: 回転 / R: リセット<br>
+        Tab: 次のアイテムを選択
+      </div>
+      <button class="mc-reset" id="mcReset">位置をリセット</button>
+    </div>
+  </div>
+
+  <aside id="panel">
+    <div class="phead">
+      <span class="logo">Desk Simulator</span>
+      <div class="sub">Configure in 3D</div>
+    </div>
+    <div class="pbody">
+
+      <div class="section">
+        <h2>プリセット</h2>
+        <div class="presetrow" id="presets"></div>
+      </div>
+
+      <div class="section">
+        <h2>01 — デスク</h2>
+        <div id="deskList"></div>
+      </div>
+
+      <div class="section" id="sizeSection">
+        <h2 id="sizeTitle">02 — 天板サイズ</h2>
+        <div id="sizeBody"></div>
+      </div>
+
+      <div class="section" id="topColorSection">
+        <h2>03 — 天板カラー</h2>
+        <div id="topColors"></div>
+      </div>
+
+      <div class="section" id="legSection">
+        <h2 id="legTitle">04 — 脚タイプ</h2>
+        <div id="legTypes"></div>
+        <div class="slider" id="heightSlider" style="margin-top:16px">
+          <div class="lab"><span>天板の高さ</span><b><span id="hVal">73</span> cm</b></div>
+          <input type="range" id="heightRange" min="73" max="73" value="73">
+          <div class="note" id="heightNote"></div>
+        </div>
+      </div>
+
+      <div class="section">
+        <h2>05 — デスク上のアイテム</h2>
+        <div class="toggle-list" id="gadgetList"></div>
+        <div class="monrow">
+          <button class="monbtn" id="addMon">＋ モニターを追加</button>
+          <button class="monbtn" id="delMon">－ 選択中を削除</button>
+        </div>
+      </div>
+
+      <div class="summary" id="summary"></div>
+    </div>
+  </aside>
+</div>
+
+<script type="importmap">
+{ "imports": { "three":"https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js" }}
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+/* ===== データ（実寸 cm） ===== */
+const TOP_COLORS = [
+  {id:'white',nm:'ホワイト',dt:'マット仕上げ',hex:'#f4f3ef',rough:.55},
+  {id:'oak',nm:'ライトオーク調',dt:'木目仕上げ',hex:'#d9c7a8',rough:.7,wood:true},
+  {id:'blackbrn',nm:'ブラックブラウン',dt:'木目仕上げ',hex:'#2c2420',rough:.6,wood:true},
+  {id:'darkgrey',nm:'ダークグレー',dt:'木目調仕上げ',hex:'#3c3d3f',rough:.65,wood:true},
+];
+
+const DESKS = {
+  modular: {
+    nm:'モジュラーデスク', dt:'天板と脚を組み合わせ・厚さ3.4cm', sw:'#d9c7a8',
+    type:'modular', thick:3.4,
+    sizes:[{id:'120',w:120,d:60},{id:'140',w:140,d:60},{id:'200',w:200,d:60}],
+    colors:TOP_COLORS,
+  },
+  fixed: {
+    nm:'固定脚デスク 160×80', dt:'高さ73cm・スチール脚', sw:'#6b5641',
+    type:'fixed', thick:4, fixedW:160, fixedD:80, fixedH:73,
+    topHex:'#6b5641', topRough:.55, topWood:true, legHex:'#cfc8ba',
+  },
+  motor: {
+    nm:'電動昇降デスク 140×70', dt:'昇降範囲 63–128cm', sw:'#f2f1ec',
+    type:'motor', thick:2.5, fixedW:140, fixedD:70,
+    topHex:'#f2f1ec', topRough:.5, legHex:'#161616', minH:63, maxH:128, defH:74,
+  },
+  custom: {
+    nm:'カスタムサイズデスク', dt:'幅・奥行・高さを自由に設定', sw:'#d8d8d4',
+    type:'custom', thick:3, colors:TOP_COLORS, legHex:'#2a2a2c',
+    wMin:60, wMax:300, dMin:40, dMax:120, hMin:50, hMax:130,
+  },
+};
+
+const LEG_TYPES = [
+  {id:'fixedleg', nm:'固定脚（丸型）', dt:'高さ70cm・天板込み 約73cm', kind:'cyl', h:70, adj:false,
+   colors:[{id:'white',nm:'ホワイト',dt:'スチール',hex:'#eceae4'},{id:'black',nm:'ブラック',dt:'スチール',hex:'#1a1a1c'}]},
+  {id:'tele', nm:'伸縮脚', dt:'天板込み 63–93cm で調整可', kind:'cyl', h:75, adj:true, min:63, max:93,
+   colors:[{id:'white',nm:'ホワイト',dt:'スチール',hex:'#eceae4'},{id:'black',nm:'ブラック',dt:'スチール',hex:'#1a1a1c'}]},
+  {id:'drawer', nm:'引き出しユニット＋脚', dt:'左:引き出し収納 36×58×70 / 右:丸型脚', kind:'drawer', h:70, adj:false,
+   colors:[{id:'white',nm:'ホワイト',dt:'ユニット＋脚',hex:'#eceae4'},{id:'black',nm:'ブラック',dt:'ユニット＋脚',hex:'#1a1a1c'}]},
+];
+
+const MONITOR_SPEC = {nm:'モニター', dt:'24.5型・57.1×36.6cm',
+   w:57.1, h:36.6, standH:9, color:'#1b1b1d', kind:'monitor'};
+
+let GADGETS = [
+  {id:'monitor', on:true, ...MONITOR_SPEC},
+  {id:'pad500', nm:'マウスパッド 500×500', dt:'オレンジ', on:true, w:50, d:50, color:'#ff6a1a', kind:'pad'},
+  {id:'pad490', nm:'マウスパッド 490×420', dt:'オレンジ', on:false, w:49, d:42, color:'#ff6a1a', kind:'pad'},
+  {id:'mouse', nm:'マウス', dt:'12.7×6.4×4.0cm・黒', on:true,
+   w:6.4, d:12.7, h:4.0, color:'#161617', kind:'mouse'},
+  {id:'keyboard', nm:'キーボード', dt:'34.6×14.2cm・白', on:true,
+   w:34.6, d:14.2, h:2.8, color:'#f0efe9', kind:'keyboard'},
+];
+let monitorCount=1;
+
+const PRESETS = [
+  {nm:'120 ホワイト', desk:'modular', size:'120', top:'white', legType:'tele', leg:'white', h:75},
+  {nm:'固定脚 160×80', desk:'fixed'},
+  {nm:'電動昇降', desk:'motor', h:100},
+  {nm:'引き出し収納', desk:'modular', size:'140', top:'blackbrn', legType:'drawer', leg:'white'},
+  {nm:'カスタム', desk:'custom'},
+];
+
+const state = {
+  desk:'modular', size:'120', top:'white', legType:'tele', leg:'white',
+  height:75, showDims:true,
+  customW:140, customD:70,
+  gadgets:Object.fromEntries(GADGETS.map(g=>[g.id,g.on])),
+  xform:Object.fromEntries(GADGETS.map(g=>[g.id,{dx:0,dz:0,rot:0}])),
+  selected:'monitor',
+};
+
+/* ===== Three.js ===== */
+const stage=document.getElementById('stage');
+const scene=new THREE.Scene();
+scene.fog=new THREE.Fog(0xededea,500,1200);
+const camera=new THREE.PerspectiveCamera(40,1,1,4000);
+const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+stage.appendChild(renderer.domElement);
+function resize(){const w=stage.clientWidth,h=stage.clientHeight;
+  renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();}
+addEventListener('resize',resize);
+
+scene.add(new THREE.HemisphereLight(0xffffff,0xd8d8d2,.95));
+const klight=new THREE.DirectionalLight(0xffffff,.85);
+klight.position.set(160,250,150);klight.castShadow=true;klight.shadow.mapSize.set(2048,2048);
+Object.assign(klight.shadow.camera,{left:-220,right:220,top:240,bottom:-180,near:1,far:800});
+klight.shadow.bias=-0.0004;scene.add(klight);
+const fill=new THREE.DirectionalLight(0xffffff,.25);fill.position.set(-180,100,-140);scene.add(fill);
+
+const floor=new THREE.Mesh(new THREE.CircleGeometry(700,64),
+  new THREE.MeshStandardMaterial({color:0xe7e7e3,roughness:1}));
+floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;scene.add(floor);
+
+function woodTexture(hex,dark){
+  const c=document.createElement('canvas');c.width=512;c.height=256;
+  const x=c.getContext('2d');x.fillStyle=hex;x.fillRect(0,0,512,256);
+  const base=new THREE.Color(hex);
+  for(let i=0;i<70;i++){const y=Math.random()*256;const a=.04+Math.random()*.07;
+    const sh=base.clone().offsetHSL(0,0,(Math.random()-.5)*(dark?.06:.12));
+    x.strokeStyle='rgba('+(sh.r*255|0)+','+(sh.g*255|0)+','+(sh.b*255|0)+','+a+')';
+    x.lineWidth=.5+Math.random()*2.2;x.beginPath();x.moveTo(0,y);
+    for(let xx=0;xx<=512;xx+=16)x.lineTo(xx,y+Math.sin(xx*.02+i)*3+(Math.random()-.5)*2);
+    x.stroke();}
+  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;return t;
+}
+
+const root=new THREE.Group();scene.add(root);
+const dimGroup=new THREE.Group();scene.add(dimGroup);
+function clear(g){while(g.children.length)g.remove(g.children[0]);}
+
+function roundRect(x,a,b,w,h,r){x.beginPath();x.moveTo(a+r,b);x.arcTo(a+w,b,a+w,b+h,r);
+  x.arcTo(a+w,b+h,a,b+h,r);x.arcTo(a,b+h,a,b,r);x.arcTo(a,b,a+w,b,r);x.closePath();}
+function makeLabel(text){
+  const pad=10,fs=42;const c=document.createElement('canvas');const x=c.getContext('2d');
+  x.font='500 '+fs+'px Helvetica,Arial';const w=x.measureText(text).width;
+  c.width=w+pad*2;c.height=fs+pad*2;x.font='500 '+fs+'px Helvetica,Arial';
+  x.fillStyle='rgba(255,255,255,.93)';roundRect(x,0,0,c.width,c.height,6);x.fill();
+  x.strokeStyle='rgba(23,23,31,.22)';x.lineWidth=2;roundRect(x,1,1,c.width-2,c.height-2,6);x.stroke();
+  x.fillStyle='#17171f';x.textBaseline='middle';x.fillText(text,pad,c.height/2);
+  const tex=new THREE.CanvasTexture(c);tex.anisotropy=4;
+  const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,depthTest:false,transparent:true}));
+  const s=0.3;sp.scale.set(c.width/c.height*fs*s/10,fs*s/10,1);return sp;
+}
+function addDimLabel(text,pos){const sp=makeLabel(text);sp.position.copy(pos);dimGroup.add(sp);}
+
+let camTarget=new THREE.Vector3(0,40,0),frameRadius=300;
+
+function build(){
+  clear(root);clear(dimGroup);
+  const d=DESKS[state.desk];
+  let W,D,topY,thick=d.thick;
+  if(d.type==='modular'){
+    const size=d.sizes.find(s=>s.id===state.size);W=size.w;D=size.d;
+    const col=d.colors.find(c=>c.id===state.top);
+    const lt=LEG_TYPES.find(l=>l.id===state.legType);
+    let legTopH = lt.adj ? (state.height-thick) : lt.h;
+    topY=legTopH;
+    buildTop(W,D,thick,col.hex,col.rough,(col.wood||col.id==='white'),topY);
+    buildModularLegs(lt,W,D,legTopH);
+    if(state.showDims) dimsSimple(W,D,topY+thick,'天板 '+W+'×'+D);
+  } else if(d.type==='fixed'){
+    W=d.fixedW;D=d.fixedD;topY=d.fixedH-thick;
+    buildTop(W,D,thick,d.topHex,d.topRough,d.topWood,topY);
+    buildFixedFrame(W,D,topY,d.legHex);
+    if(state.showDims) dimsSimple(W,D,topY+thick,'天板 '+W+'×'+D);
+  } else if(d.type==='custom'){
+    W=state.customW;D=state.customD;topY=state.height-thick;
+    const col=d.colors.find(c=>c.id===state.top)||d.colors[0];
+    buildTop(W,D,thick,col.hex,col.rough,(col.wood||col.id==='white'),topY);
+    buildCustomLegs(W,D,topY,d.legHex);
+    if(state.showDims) dimsSimple(W,D,topY+thick,'天板 '+W+'×'+D);
+  } else {
+    W=d.fixedW;D=d.fixedD;topY=state.height-thick;
+    buildTop(W,D,thick,d.topHex,d.topRough,false,topY);
+    buildMotorFrame(W,D,topY,d.legHex);
+    if(state.showDims) dimsSimple(W,D,topY+thick,'天板 '+W+'×'+D);
+  }
+  const surfaceY=topY+thick;
+  buildGadgets(W,D,surfaceY);
+  frameCamera(W,D,surfaceY);updateReadout(W,D,surfaceY);
+}
+
+function buildTop(W,D,thick,hex,rough,wood,topY){
+  let topMat;
+  if(wood){const t=woodTexture(hex,new THREE.Color(hex).getHSL({}).l<.3);
+    topMat=new THREE.MeshStandardMaterial({map:t,roughness:rough,metalness:.02});}
+  else topMat=new THREE.MeshStandardMaterial({color:hex,roughness:rough,metalness:.02});
+  const edge=new THREE.MeshStandardMaterial({color:new THREE.Color(hex).offsetHSL(0,0,-.05),roughness:rough});
+  const top=new THREE.Mesh(new THREE.BoxGeometry(W,thick,D),[edge,edge,topMat,edge,edge,edge]);
+  top.position.y=topY+thick/2;top.castShadow=true;top.receiveShadow=true;root.add(top);
+}
+function cylLeg(px,pz,h,hex){
+  const g=new THREE.Group();
+  const mat=new THREE.MeshStandardMaterial({color:hex,roughness:.45,metalness:.35});
+  const foot=new THREE.MeshStandardMaterial({color:0x222224,roughness:.8});
+  const shaft=new THREE.Mesh(new THREE.CylinderGeometry(2,2,h-2,24),mat);
+  shaft.position.y=(h-2)/2+2;shaft.castShadow=true;g.add(shaft);
+  const ft=new THREE.Mesh(new THREE.CylinderGeometry(2.2,2.4,2,20),foot);ft.position.y=1;g.add(ft);
+  g.position.set(px,0,pz);return g;
+}
+function buildModularLegs(lt,W,D,legH){
+  const legCol=lt.colors.find(c=>c.id===state.leg)||lt.colors[0];
+  const inset=6;
+  if(lt.kind==='cyl'){
+    const xs=[-(W/2-inset),(W/2-inset)],zs=[-(D/2-inset),(D/2-inset)];
+    xs.forEach(x=>zs.forEach(z=>root.add(cylLeg(x,z,legH,legCol.hex))));
+    if(W>=200) zs.forEach(z=>root.add(cylLeg(0,z,legH,legCol.hex)));
+  } else {
+    const aW=36,aD=58,aH=70;
+    const body=new THREE.Mesh(new THREE.BoxGeometry(aW,aH,aD),
+      new THREE.MeshStandardMaterial({color:legCol.hex,roughness:.5,metalness:.04}));
+    body.position.set(-(W/2-aW/2-1),aH/2,0);body.castShadow=true;body.receiveShadow=true;root.add(body);
+    const lineMat=new THREE.MeshStandardMaterial({color:new THREE.Color(legCol.hex).offsetHSL(0,0,-.08),roughness:.6});
+    for(let i=0;i<5;i++){
+      const ln=new THREE.Mesh(new THREE.BoxGeometry(aW+.4,.6,.4),lineMat);
+      ln.position.set(-(W/2-aW/2-1),aH*(i+1)/6,aD/2+.05);root.add(ln);
+      const hl=new THREE.Mesh(new THREE.CylinderGeometry(1.6,1.6,.6,16),lineMat);
+      hl.rotation.x=Math.PI/2;hl.position.set(-(W/2-aW/2-1),aH*(i+.5)/6+aH/12,aD/2+.1);root.add(hl);
+    }
+    const rx=W/2-6;
+    root.add(cylLeg(rx,-(D/2-6),aH,legCol.hex));root.add(cylLeg(rx,(D/2-6),aH,legCol.hex));
+  }
+}
+function buildFixedFrame(W,D,topY,hex){
+  const mat=new THREE.MeshStandardMaterial({color:hex,roughness:.4,metalness:.5});
+  const sideX=W/2-12;
+  [-sideX,sideX].forEach(sx=>{
+    const fb=new THREE.Mesh(new THREE.BoxGeometry(6,3,D-14),mat);fb.position.set(sx,1.5,0);fb.castShadow=true;root.add(fb);
+    const col=new THREE.Mesh(new THREE.BoxGeometry(8,topY-3,10),mat);col.position.set(sx,(topY-3)/2+3,0);col.castShadow=true;root.add(col);
+    const tb=new THREE.Mesh(new THREE.BoxGeometry(8,4,D-20),mat);tb.position.set(sx,topY-2,0);root.add(tb);
+  });
+  const cross=new THREE.Mesh(new THREE.BoxGeometry(W-30,5,8),mat);cross.position.set(0,topY-12,-D/2+14);root.add(cross);
+}
+function buildMotorFrame(W,D,topY,hex){
+  const mat=new THREE.MeshStandardMaterial({color:hex,roughness:.35,metalness:.6});
+  const sideX=W/2-14;
+  const footH=3.5;
+  const tbH=4;
+  const colTop=topY-tbH;
+  [-sideX,sideX].forEach(sx=>{
+    const foot=new THREE.Mesh(new THREE.BoxGeometry(7,footH,D-18),mat);
+    foot.position.set(sx,footH/2,0);foot.castShadow=true;root.add(foot);
+    const outerH=(colTop-footH)*.55;
+    const outer=new THREE.Mesh(new THREE.BoxGeometry(8,outerH,8),mat);
+    outer.position.set(sx,footH+outerH/2,0);outer.castShadow=true;root.add(outer);
+    const innerH=colTop-footH;
+    const inner=new THREE.Mesh(new THREE.BoxGeometry(6.4,innerH,6.4),
+      new THREE.MeshStandardMaterial({color:new THREE.Color(hex).offsetHSL(0,0,.05),roughness:.4,metalness:.6}));
+    inner.position.set(sx,footH+innerH/2,0);root.add(inner);
+    const tb=new THREE.Mesh(new THREE.BoxGeometry(9,tbH,D-24),mat);
+    tb.position.set(sx,topY-tbH/2,0);root.add(tb);
+  });
+  const beam=new THREE.Mesh(new THREE.BoxGeometry(W-36,4,7),mat);beam.position.set(0,topY-6,0);root.add(beam);
+  const kp=new THREE.Mesh(new THREE.BoxGeometry(9,1.4,4),mat);kp.position.set(W/2-22,topY+.7,D/2-6);root.add(kp);
+}
+function buildCustomLegs(W,D,topY,hex){
+  const mat=new THREE.MeshStandardMaterial({color:hex,roughness:.5,metalness:.3});
+  const inset=8;
+  const xs=[-(W/2-inset),(W/2-inset)],zs=[-(D/2-inset),(D/2-inset)];
+  xs.forEach(x=>zs.forEach(z=>{
+    const leg=new THREE.Mesh(new THREE.BoxGeometry(4,topY,4),mat);
+    leg.position.set(x,topY/2,z);leg.castShadow=true;root.add(leg);
+  }));
+  if(W>=220){zs.forEach(z=>{
+    const leg=new THREE.Mesh(new THREE.BoxGeometry(4,topY,4),mat);
+    leg.position.set(0,topY/2,z);leg.castShadow=true;root.add(leg);
+  });}
+}
+
+const gadgetGroups={};
+
+function placeGroup(id, grp, baseX, baseZ, surfaceY){
+  const t=state.xform[id];
+  grp.position.set(baseX + t.dx, surfaceY, baseZ + t.dz);
+  grp.rotation.y = t.rot;
+  root.add(grp);
+  gadgetGroups[id]=grp;
+  return grp;
+}
+
+function addGadgetLabel(grp, text, localOffset){
+  if(!state.showDims) return;
+  const wp=new THREE.Vector3(localOffset.x,localOffset.y,localOffset.z);
+  wp.applyEuler(grp.rotation);
+  wp.add(grp.position);
+  addDimLabel(text, wp);
+}
+
+function buildGadgets(W,D,surfaceY){
+  for(const k in gadgetGroups) delete gadgetGroups[k];
+
+  GADGETS.filter(g=>g.kind==='monitor' && state.gadgets[g.id]).forEach(m=>{
+    const grp=new THREE.Group();
+    const base=new THREE.Mesh(new THREE.CylinderGeometry(9,10,1.2,5),
+      new THREE.MeshStandardMaterial({color:m.color,roughness:.5,metalness:.3}));base.position.y=.6;grp.add(base);
+    const stand=new THREE.Mesh(new THREE.BoxGeometry(3,m.standH,2.4),
+      new THREE.MeshStandardMaterial({color:m.color,roughness:.5,metalness:.3}));stand.position.y=m.standH/2+1;grp.add(stand);
+    const panelY=m.standH+1+m.h/2;
+    const panel=new THREE.Mesh(new THREE.BoxGeometry(m.w,m.h,2),
+      new THREE.MeshStandardMaterial({color:0x0a0a0c,roughness:.4}));panel.position.y=panelY;panel.castShadow=true;grp.add(panel);
+    const screen=new THREE.Mesh(new THREE.PlaneGeometry(m.w-2.4,m.h-2.4),
+      new THREE.MeshStandardMaterial({color:0x14181d,roughness:.25}));
+    screen.position.set(0,panelY,1.05);grp.add(screen);
+    placeGroup(m.id,grp, m.baseX!==undefined?m.baseX:0, -D/2+13, surfaceY);
+    addGadgetLabel(grp,'幅 '+m.w+'cm',{x:0,y:m.standH+m.h+6,z:0});
+    addGadgetLabel(grp,'画面高 '+m.h+'cm',{x:m.w/2+11,y:m.standH+1+m.h/2,z:0});
+    highlightIfSelected(m.id,grp,m.w,m.h+m.standH,4);
+  });
+  if(state.gadgets.pad500){const p=GADGETS.find(g=>g.id==='pad500');placePad(p,W,D,surfaceY);}
+  if(state.gadgets.pad490){const p=GADGETS.find(g=>g.id==='pad490');placePad(p,W,D,surfaceY,state.gadgets.pad500);}
+  if(state.gadgets.keyboard){
+    const k=GADGETS.find(g=>g.id==='keyboard');const grp=new THREE.Group();
+    const kb=new THREE.Mesh(new THREE.BoxGeometry(k.w,k.h,k.d),
+      new THREE.MeshStandardMaterial({color:k.color,roughness:.6}));
+    kb.position.y=k.h/2;kb.castShadow=true;grp.add(kb);
+    const deck=new THREE.Mesh(new THREE.BoxGeometry(k.w-2,.6,k.d-2.4),
+      new THREE.MeshStandardMaterial({color:new THREE.Color(k.color).offsetHSL(0,0,-.04),roughness:.7}));
+    deck.position.y=k.h+.1;grp.add(deck);
+    placeGroup('keyboard',grp, -6, D/2-13, surfaceY);
+    addGadgetLabel(grp,k.w+'×'+k.d+'cm',{x:0,y:k.h+6,z:0});
+    highlightIfSelected('keyboard',grp,k.w,k.h,k.d);
+  }
+  if(state.gadgets.mouse){
+    const ms=GADGETS.find(g=>g.id==='mouse');const grp=new THREE.Group();
+    const body=new THREE.Mesh(new THREE.SphereGeometry(1,20,16),
+      new THREE.MeshStandardMaterial({color:ms.color,roughness:.5}));
+    body.scale.set(ms.w/2,ms.h,ms.d/2);body.position.y=ms.h*.5;body.castShadow=true;grp.add(body);
+    placeGroup('mouse',grp, W/2-20, D/2-16, surfaceY);
+    addGadgetLabel(grp,ms.d+'×'+ms.w+'cm',{x:0,y:ms.h+5,z:0});
+    highlightIfSelected('mouse',grp,ms.w,ms.h,ms.d);
+  }
+}
+
+function placePad(p,W,D,surfaceY,shifted){
+  const grp=new THREE.Group();
+  const pad=new THREE.Mesh(new THREE.BoxGeometry(p.w,.4,p.d),
+    new THREE.MeshStandardMaterial({color:p.color,roughness:.85}));
+  pad.position.y=.2;pad.receiveShadow=true;grp.add(pad);
+  const cx=W/2 - p.w/2 - 6, cz=D/2 - p.d/2 - 6;
+  const baseX = shifted ? cx - p.w - 4 : cx;
+  placeGroup(p.id,grp, baseX, cz, surfaceY);
+  addGadgetLabel(grp,p.w+'×'+p.d+'cm',{x:0,y:4,z:0});
+  highlightIfSelected(p.id,grp,p.w,1,p.d);
+  return grp;
+}
+
+function highlightIfSelected(id,grp,w,h,d){
+  if(state.selected!==id) return;
+  const geo=new THREE.BoxGeometry(w+3,h+3,d+3);
+  const edges=new THREE.EdgesGeometry(geo);
+  const line=new THREE.LineSegments(edges,
+    new THREE.LineBasicMaterial({color:0x17171f,transparent:true,opacity:.55}));
+  line.position.y=h/2+1.5;
+  grp.add(line);
+}
+
+function dimsSimple(W,D,totalH,label){
+  addDimLabel(label+'cm',new THREE.Vector3(0,totalH+9,D/2));
+  addDimLabel('高さ '+totalH.toFixed(0)+'cm',new THREE.Vector3(-W/2-13,totalH/2,D/2));
+  addDimLabel('奥行 '+D+'cm',new THREE.Vector3(W/2+13,totalH+2,0));
+}
+
+function frameCamera(W,D,H){frameRadius=Math.max(W,D)*1.05+120;camTarget.set(0,H*0.5,0);}
+let theta=0.7,phi=1.12,radius=320,dragging=false,lx=0,ly=0;
+renderer.domElement.addEventListener('pointerdown',e=>{dragging=true;lx=e.clientX;ly=e.clientY;});
+addEventListener('pointerup',()=>dragging=false);
+addEventListener('pointermove',e=>{if(!dragging)return;
+  theta-=(e.clientX-lx)*.008;phi-=(e.clientY-ly)*.006;phi=Math.max(.2,Math.min(1.45,phi));
+  lx=e.clientX;ly=e.clientY;});
+renderer.domElement.addEventListener('wheel',e=>{e.preventDefault();
+  radius*=(1+Math.sign(e.deltaY)*.08);radius=Math.max(150,Math.min(800,radius));},{passive:false});
+function animate(){requestAnimationFrame(animate);
+  const x=camTarget.x+radius*Math.sin(phi)*Math.cos(theta);
+  const z=camTarget.z+radius*Math.sin(phi)*Math.sin(theta);
+  const y=camTarget.y+radius*Math.cos(phi);
+  camera.position.set(x,y,z);camera.lookAt(camTarget);
+  dimGroup.children.forEach(s=>s.quaternion.copy(camera.quaternion));
+  renderer.render(scene,camera);}
+
+/* ===== UI ===== */
+const presetsEl=document.getElementById('presets');
+const deskList=document.getElementById('deskList');
+const sizeBody=document.getElementById('sizeBody');
+const sizeTitle=document.getElementById('sizeTitle');
+const topColors=document.getElementById('topColors');
+const legTypes=document.getElementById('legTypes');
+const legTitle=document.getElementById('legTitle');
+const gadgetList=document.getElementById('gadgetList');
+const sizeSection=document.getElementById('sizeSection');
+const topColorSection=document.getElementById('topColorSection');
+const heightRange=document.getElementById('heightRange');
+const hVal=document.getElementById('hVal');
+const heightNote=document.getElementById('heightNote');
+
+function renderPresets(){presetsEl.innerHTML='';PRESETS.forEach(p=>{
+  const el=document.createElement('div');el.className='preset';el.textContent=p.nm;
+  el.onclick=()=>applyPreset(p);presetsEl.appendChild(el);});}
+function applyPreset(p){state.desk=p.desk;
+  if(p.size)state.size=p.size;if(p.top)state.top=p.top;
+  if(p.legType)state.legType=p.legType;if(p.leg)state.leg=p.leg;if(p.h)state.height=p.h;
+  syncHeightForDesk();refresh();}
+function renderDesks(){deskList.innerHTML='';Object.entries(DESKS).forEach(([id,d])=>{
+  const el=document.createElement('button');el.className='opt'+(state.desk===id?' active':'');
+  el.innerHTML='<span class="sw" style="background:'+d.sw+'"></span>'+
+    '<span class="meta"><span class="nm">'+d.nm+'</span><span class="dt">'+d.dt+'</span></span>'+
+    '<span class="chk"></span>';
+  el.onclick=()=>{state.desk=id;syncHeightForDesk();refresh();};deskList.appendChild(el);});}
+
+function renderSizes(){const d=DESKS[state.desk];
+  if(d.type==='modular'){
+    sizeSection.style.display='';sizeTitle.textContent='02 — 天板サイズ';
+    sizeBody.innerHTML='';
+    const row=document.createElement('div');row.className='pillrow';
+    d.sizes.forEach(s=>{const el=document.createElement('div');
+      el.className='pill'+(state.size===s.id?' active':'');
+      el.innerHTML='<div class="big">'+s.w+'</div><div class="small">×'+s.d+'cm</div>';
+      el.onclick=()=>{state.size=s.id;refresh();};row.appendChild(el);});
+    sizeBody.appendChild(row);
+  } else if(d.type==='custom'){
+    sizeSection.style.display='';sizeTitle.textContent='02 — サイズを入力（cm）';
+    sizeBody.innerHTML=
+      '<div class="numrow"><label>幅</label>'+
+      '<input type="number" id="cw" min="'+d.wMin+'" max="'+d.wMax+'" step="1" value="'+state.customW+'">'+
+      '<span class="unit">'+d.wMin+'–'+d.wMax+' cm</span></div>'+
+      '<div class="numrow"><label>奥行</label>'+
+      '<input type="number" id="cd" min="'+d.dMin+'" max="'+d.dMax+'" step="1" value="'+state.customD+'">'+
+      '<span class="unit">'+d.dMin+'–'+d.dMax+' cm</span></div>'+
+      '<div class="note">高さは「04 — 高さ」のスライダーで '+d.hMin+'–'+d.hMax+'cm の範囲で設定できます</div>';
+    const cw=document.getElementById('cw'),cd=document.getElementById('cd');
+    const clamp=(v,mn,mx)=>Math.min(mx,Math.max(mn,v||mn));
+    cw.addEventListener('input',()=>{const v=parseInt(cw.value);if(!isNaN(v)&&v>=d.wMin&&v<=d.wMax){state.customW=v;build();}});
+    cd.addEventListener('input',()=>{const v=parseInt(cd.value);if(!isNaN(v)&&v>=d.dMin&&v<=d.dMax){state.customD=v;build();}});
+    cw.addEventListener('change',()=>{state.customW=clamp(parseInt(cw.value),d.wMin,d.wMax);cw.value=state.customW;build();});
+    cd.addEventListener('change',()=>{state.customD=clamp(parseInt(cd.value),d.dMin,d.dMax);cd.value=state.customD;build();});
+  } else {
+    sizeSection.style.display='none';
+  }}
+
+function renderTopColors(){const d=DESKS[state.desk];
+  if(!d.colors){topColorSection.style.display='none';return;}
+  topColorSection.style.display='';topColors.innerHTML='';
+  d.colors.forEach(c=>{const el=document.createElement('button');
+    el.className='opt'+(state.top===c.id?' active':'');
+    el.innerHTML='<span class="sw" style="background:'+c.hex+'"></span>'+
+      '<span class="meta"><span class="nm">'+c.nm+'</span><span class="dt">'+c.dt+'</span></span>'+
+      '<span class="chk"></span>';
+    el.onclick=()=>{state.top=c.id;refresh();};topColors.appendChild(el);});}
+
+function renderLegs(){const d=DESKS[state.desk];
+  if(d.type==='modular'){
+    legTitle.textContent='04 — 脚タイプ';legTypes.style.display='';
+    legTypes.innerHTML='';
+    LEG_TYPES.forEach(t=>{const el=document.createElement('button');
+      el.className='opt'+(state.legType===t.id?' active':'');
+      el.innerHTML='<span class="sw" style="background:#c8c8c4"></span>'+
+        '<span class="meta"><span class="nm">'+t.nm+'</span><span class="dt">'+t.dt+'</span></span>'+
+        '<span class="chk"></span>';
+      el.onclick=()=>{state.legType=t.id;syncHeightForDesk();refresh();};legTypes.appendChild(el);});
+    const lt=LEG_TYPES.find(l=>l.id===state.legType);
+    const cw=document.createElement('div');cw.style.marginTop='10px';
+    lt.colors.forEach(c=>{const el=document.createElement('button');
+      el.className='opt'+(state.leg===c.id?' active':'');
+      el.innerHTML='<span class="sw" style="background:'+c.hex+'"></span>'+
+        '<span class="meta"><span class="nm">'+c.nm+'</span><span class="dt">'+c.dt+'</span></span>'+
+        '<span class="chk"></span>';
+      el.onclick=()=>{state.leg=c.id;refresh();};cw.appendChild(el);});
+    legTypes.appendChild(cw);
+  } else if(d.type==='custom'){
+    legTitle.textContent='04 — 高さ';legTypes.style.display='none';
+  } else {
+    legTitle.textContent='04 — 脚（高さ調整）';legTypes.style.display='none';
+  }
+  const cfg=heightConfig();
+  heightRange.min=cfg.min;heightRange.max=cfg.max;heightRange.value=state.height;
+  heightRange.disabled=!cfg.adj;hVal.textContent=Math.round(state.height);heightNote.textContent=cfg.note;}
+
+function heightConfig(){const d=DESKS[state.desk];
+  if(d.type==='motor')return{min:d.minH,max:d.maxH,adj:true,note:'電動昇降・昇降範囲 '+d.minH+'–'+d.maxH+'cm'};
+  if(d.type==='fixed')return{min:d.fixedH,max:d.fixedH,adj:false,note:'固定脚（高さ約73cm）'};
+  if(d.type==='custom')return{min:d.hMin,max:d.hMax,adj:true,note:'高さを '+d.hMin+'–'+d.hMax+'cm の範囲で自由に設定'};
+  const lt=LEG_TYPES.find(l=>l.id===state.legType);
+  if(lt.adj)return{min:lt.min,max:lt.max,adj:true,note:'伸縮脚・天板込み '+lt.min+'–'+lt.max+'cm'};
+  return{min:lt.h+DESKS.modular.thick,max:lt.h+DESKS.modular.thick,adj:false,note:'固定脚・引き出しユニットは固定高（約73cm）'};}
+function syncHeightForDesk(){const cfg=heightConfig();
+  if(!cfg.adj)state.height=cfg.min;else state.height=Math.min(cfg.max,Math.max(cfg.min,state.height||cfg.min));}
+
+function renderGadgets(){gadgetList.innerHTML='';GADGETS.forEach(g=>{
+  const on=state.gadgets[g.id];const sel=state.selected===g.id;
+  const el=document.createElement('button');
+  el.className='opt'+(sel?' active':'');
+  el.style.opacity=on?1:.45;
+  const sc=g.kind==='pad'?g.color:g.kind==='keyboard'?'#f0efe9':'#1b1b1d';
+  el.innerHTML='<span class="sw" style="background:'+sc+'"></span>'+
+    '<span class="meta"><span class="nm">'+g.nm+'</span><span class="dt">'+g.dt+'</span></span>'+
+    '<span class="vis '+(on?'on':'')+'" data-vis="'+g.id+'">'+(on?'表示':'非表示')+'</span>';
+  el.onclick=(ev)=>{
+    if(ev.target.classList.contains('vis')){
+      state.gadgets[g.id]=!state.gadgets[g.id];
+      if(state.gadgets[g.id]) state.selected=g.id;
+      refresh();return;
+    }
+    state.selected=g.id; if(!state.gadgets[g.id]) state.gadgets[g.id]=true;
+    refresh();
+  };
+  gadgetList.appendChild(el);});
+  updateMoveCtl();
+}
+function updateMoveCtl(){
+  const g=GADGETS.find(x=>x.id===state.selected);
+  document.getElementById('mcName').textContent=g?g.nm:'-';
+  const del=document.getElementById('delMon');
+  if(del) del.disabled = !(g&&g.kind==='monitor'&&monitorList().length>1);
+}
+
+/* ===== keyboard & button controls ===== */
+const STEP=2;
+const ROT=Math.PI/24;
+function moveSel(dx,dz){const t=state.xform[state.selected];if(!t)return;t.dx+=dx;t.dz+=dz;build();}
+function rotSel(da){const t=state.xform[state.selected];if(!t)return;t.rot+=da;build();}
+function resetSel(){const t=state.xform[state.selected];if(!t)return;t.dx=0;t.dz=0;t.rot=0;build();}
+function cycleSel(dir){
+  const vis=GADGETS.filter(g=>state.gadgets[g.id]).map(g=>g.id);
+  if(!vis.length)return;
+  let i=vis.indexOf(state.selected); i=(i+dir+vis.length)%vis.length;
+  state.selected=vis[i];refresh();
+}
+
+/* ===== monitors ===== */
+function monitorList(){return GADGETS.filter(g=>g.kind==='monitor');}
+function renumberMonitors(){
+  monitorList().forEach((m,i)=>{m.nm='モニター #'+(i+1);});
+}
+function addMonitor(){
+  monitorCount++;
+  const id='monitor'+monitorCount;
+  const idx=monitorList().length;
+  GADGETS.push({id, on:true, ...MONITOR_SPEC, baseX:0});
+  state.gadgets[id]=true;
+  state.xform[id]={dx:idx*(MONITOR_SPEC.w+4), dz:0, rot:0};
+  state.selected=id;
+  renumberMonitors();
+  refresh();
+}
+function removeSelected(){
+  const g=GADGETS.find(x=>x.id===state.selected);
+  if(!g||g.kind!=='monitor')return;
+  if(monitorList().length<=1)return;
+  GADGETS=GADGETS.filter(x=>x.id!==g.id);
+  delete state.gadgets[g.id];delete state.xform[g.id];
+  renumberMonitors();
+  state.selected=monitorList()[0].id;
+  refresh();
+}
+
+addEventListener('keydown',e=>{
+  const tag=(e.target.tagName||'').toLowerCase();
+  if(tag==='input'||tag==='textarea')return;
+  let used=true;
+  switch(e.key){
+    case 'ArrowUp': moveSel(0,-STEP); break;
+    case 'ArrowDown': moveSel(0,STEP); break;
+    case 'ArrowLeft': moveSel(-STEP,0); break;
+    case 'ArrowRight': moveSel(STEP,0); break;
+    case 'q': case 'Q': case '[': rotSel(-ROT); break;
+    case 'e': case 'E': case ']': rotSel(ROT); break;
+    case 'r': case 'R': resetSel(); break;
+    case 'Tab': cycleSel(e.shiftKey?-1:1); break;
+    default: used=false;
+  }
+  if(used)e.preventDefault();
+});
+
+document.querySelectorAll('.mc-btn').forEach(b=>{
+  b.onclick=()=>{const a=b.dataset.act;
+    if(a==='up')moveSel(0,-STEP);else if(a==='down')moveSel(0,STEP);
+    else if(a==='left')moveSel(-STEP,0);else if(a==='right')moveSel(STEP,0);
+    else if(a==='rotL')rotSel(-ROT);else if(a==='rotR')rotSel(ROT);};
+});
+document.getElementById('mcReset').onclick=resetSel;
+document.getElementById('addMon').onclick=addMonitor;
+document.getElementById('delMon').onclick=removeSelected;
+
+heightRange.addEventListener('input',e=>{state.height=+e.target.value;hVal.textContent=state.height;build();});
+
+const dimToggle=document.getElementById('dimToggle');
+dimToggle.onclick=()=>{state.showDims=!state.showDims;
+  dimToggle.classList.toggle('on',state.showDims);
+  dimToggle.textContent='サイズ表示 '+(state.showDims?'ON':'OFF');build();};
+
+const dimsEl=document.getElementById('dims');
+const summaryEl=document.getElementById('summary');
+function updateReadout(W,D,totalH){const d=DESKS[state.desk];
+  let legTxt = d.type==='modular' ? LEG_TYPES.find(l=>l.id===state.legType).nm
+    : d.type==='fixed' ? '固定スチール脚'
+    : d.type==='custom' ? '角型脚（4本）'
+    : '電動昇降フレーム';
+  const onG=GADGETS.filter(g=>state.gadgets[g.id]).map(g=>g.nm.split(' ')[0]);
+  dimsEl.innerHTML='<div class="dnum">'+W+' × '+D+'<small>H '+totalH.toFixed(0)+'</small></div>'+
+    '<div class="dmeta">'+legTxt+' ・ デスク上 '+onG.length+'点</div>';
+  summaryEl.innerHTML='<div class="row"><span>ベース</span><span>'+d.nm+'</span></div>'+
+    '<div class="row"><span>天板</span><span>'+W+'×'+D+'cm</span></div>'+
+    '<div class="row"><span>脚</span><span>'+legTxt+'</span></div>'+
+    '<div class="row"><span>総高さ</span><span>約 '+totalH.toFixed(0)+' cm</span></div>'+
+    '<div class="row"><span>デスク上</span><span>'+(onG.join('・')||'なし')+'</span></div>';}
+
+function refresh(){renderDesks();renderSizes();renderTopColors();renderLegs();renderGadgets();build();}
+
+renderPresets();renumberMonitors();syncHeightForDesk();refresh();resize();animate();
+</script>
+</body>
+</html>
